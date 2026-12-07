@@ -1,0 +1,158 @@
+Пример 1
+
+Двойное хеширование - это подвид открытой адресации. Чтобы избежать проблемы «первичного кластеризации» (когда элементы группируются в один длинный подряд идущий блок), шаг для поиска следующей свободной ячейки вычисляется с помощью второй независимой хеш-функции.
+
+class DoubleHashHashTable:
+    def __init__(self, size):
+        self.size = size
+        self.table = [None] * size
+
+    def _hash1(self, key):
+        return key % self.size
+
+    def _hash2(self, key):
+        # Вторая хеш-функция должна возвращать значение, взаимно простое с размером таблицы
+        # Обычно берут простое число чуть меньше размера таблицы
+        return 7 - (key % 7)
+
+    def insert(self, key, value):
+        idx = self._hash1(key)
+        step = self._hash2(key)
+        
+        i = 0
+        while i < self.size:
+            curr_idx = (idx + i * step) % self.size
+            # Если ячейка пуста или ключ совпадает (обновление)
+            if self.table[curr_idx] is None or self.table[curr_idx][0] == key:
+                self.table[curr_idx] = (key, value)
+                return True
+            i += 1
+        raise MemoryError("Хеш-таблица переполнена")
+
+    def search(self, key):
+        idx = self._hash1(key)
+        step = self._hash2(key)
+        
+        i = 0
+        while i < self.size:
+            curr_idx = (idx + i * step) % self.size
+            if self.table[curr_idx] is None:
+                return None
+            if self.table[curr_idx][0] == key:
+                return self.table[curr_idx][1]
+            i += 1
+        return None
+
+
+Пример 2
+
+Кукушкино хеширование - этот метод обеспечивает константное время поиска O(1) в худшем случае. Используются две таблицы и две разные хеш-функции. Ключ может находиться либо в первой таблице по индексу h1(key), либо во второй по индексу h2(key).
+
+Если при вставке новое значение претендует на уже занятое место, оно «выталкивает» старый элемент (как кукушка выталкивает яйца из чужого гнезда). Вытолкнутый элемент перемещается на свое альтернативное место во второй таблице, при необходимости выталкивая кого-то еще. Если возникает бесконечный цикл (зацикливание), таблица динамически перестраивается (рехешируется).
+
+class CuckooHashTable:
+    def __init__(self, size):
+        self.size = size
+        self.t1 = [None] * size
+        self.t2 = [None] * size
+        self.max_loops = size * 2  # Порог для обнаружения цикла
+
+    def _hash1(self, key):
+        return key % self.size
+
+    def _hash2(self, key):
+        return (key // self.size) % self.size
+
+    def insert(self, key, value):
+        item = (key, value)
+        
+        for _ in range(self.max_loops):
+            # Пробуем вставить в первую таблицу
+            idx1 = self._hash1(item[0])
+            if self.t1[idx1] is None:
+                self.t1[idx1] = item
+                return True
+            
+            # Выталкиваем старый элемент из t1
+            item, self.t1[idx1] = self.t1[idx1], item
+            
+            # Пробуем вставить вытолкнутый элемент во вторую таблицу
+            idx2 = self._hash2(item[0])
+            if self.t2[idx2] is None:
+                self.t2[idx2] = item
+                return True
+            
+            # Выталкиваем старый элемент из t2
+            item, self.t2[idx2] = self.t2[idx2], item
+            
+        # Если вышли из цикла — обнаружено зацикливание, нужен рехеш
+        raise RuntimeError("Требуется рехеширование (обнаружен бесконечный цикл выталкиваний)")
+
+    def search(self, key):
+        idx1 = self._hash1(key)
+        if self.t1[idx1] and self.t1[idx1][0] == key:
+            return self.t1[idx1][1]
+            
+        idx2 = self._hash2(key)
+        if self.t2[idx2] and self.t2[idx2][0] == key:
+            return self.t2[idx2][1]
+            
+        return None
+
+
+Пример 3
+
+Метод цепочек сбалансированными деревьями - например, СБД / AVL / Красно-черные деревья, это классический метод цепочек хранит коллизии в связном списке, что ухудшает поиск до O(N) в худшем случае, если все элементы попали в один бакет. Современные промышленные реализации (например, HashMap в Java 8+) при превышении определенного порога коллизий в бакете (например, больше 8 элементов) автоматически преобразуют обычный список в Красно-черное дерево.
+
+Это гарантирует, что даже при худшем сценарии коллизий время поиска составит всего O(log N).
+
+Упрощенный пример концепции с использованием базового бинарного дерева поиска (BST) вместо списка:
+
+class TreeNode:
+    def __init__(self, key, value):
+        self.key = key
+        self.value = value
+        self.left = None
+        self.right = None
+
+class TreeBucket:
+    """Бакет, хранящий элементы в виде бинарного дерева поиска"""
+    def __init__(self):
+        self.root = None
+
+    def insert(self, root, key, value):
+        if root is None:
+            return TreeNode(key, value)
+        if key == root.key:
+            root.value = value  # Обновление значения
+        elif key < root.key:
+            root.left = self.insert(root.left, key, value)
+        else:
+            root.right = self.insert(root.right, key, value)
+        return root
+
+    def search(self, root, key):
+        if root is None or root.key == key:
+            return root.value if root else None
+        if key < root.key:
+            return self.search(root.left, key)
+        return self.search(root.right, key)
+
+class TreeChainHashTable:
+    def __init__(self, size):
+        self.size = size
+        # Каждая ячейка содержит объект дерева коллизий
+        self.table = [TreeBucket() for _ in range(size)]
+
+    def _hash(self, key):
+        return hash(key) % self.size
+
+    def insert(self, key, value):
+        idx = self._hash(key)
+        bucket = self.table[idx]
+        bucket.root = bucket.insert(bucket.root, key, value)
+
+    def search(self, key):
+        idx = self._hash(key)
+        bucket = self.table[idx]
+        return bucket.search(bucket.root, key)
